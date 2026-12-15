@@ -6,13 +6,14 @@ import argparse
 import json
 from pathlib import Path
 
+from .auto_repair import inspect_and_plan_repairs, parse_launchd_plist
 from .etl_lock import run_with_lock
 from .outreach_compliance import can_auto_send, classify_jurisdiction
 from .telemetry_rollup import rollup_sites
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SQLite ops rollup, outreach compliance, and ETL lock CLI")
+    parser = argparse.ArgumentParser(description="SQLite ops rollup, outreach compliance, shift runner, auto-repair, and ETL lock CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_co = sub.add_parser("check-outreach", help="Check country B2B outreach compliance")
@@ -20,6 +21,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_ro = sub.add_parser("rollup", help="Roll up site SQLite telemetry from JSON config")
     p_ro.add_argument("--config", required=True)
+
+    p_ar = sub.add_parser("inspect-plist", help="Inspect a LaunchAgent plist and plan bounded repairs (--dry-run)")
+    p_ar.add_argument("--plist", required=True)
 
     p_lk = sub.add_parser("lock", help="Run a command under flock + hard timeout")
     p_lk.add_argument("--lockfile", required=True)
@@ -35,6 +39,11 @@ def main(argv: list[str] | None = None) -> int:
         cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
         snap = rollup_sites(cfg["sites"], Path(cfg["archive_db"]), Path(cfg["snapshot_json"]))
         print(json.dumps(snap, indent=2))
+        return 0
+    if args.cmd == "inspect-plist":
+        spec = parse_launchd_plist(Path(args.plist))
+        res = inspect_and_plan_repairs([spec], dry_run=True)
+        print(json.dumps(res, indent=2))
         return 0
     if args.cmd == "lock":
         cmd = [c for c in args.cmd_args if c != "--"] if args.cmd_args and args.cmd_args[0] == "--" else args.cmd_args

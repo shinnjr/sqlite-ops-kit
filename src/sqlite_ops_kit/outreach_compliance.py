@@ -1,8 +1,10 @@
-"""Country opt-in email compliance rules, copy linter, and WAL SQLite suppression ledger."""
+"""Country opt-in email compliance rules, copy linter, daily send caps, and WAL SQLite suppression ledger."""
 
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
 import sqlite3
 from datetime import UTC, datetime
@@ -89,6 +91,13 @@ class OutreachLedger:
                 reason TEXT NOT NULL,
                 added_at_utc TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS outreach_send_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                prospect_id TEXT NOT NULL,
+                recipient_email TEXT NOT NULL,
+                sent_at_utc TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'SENT'
+            );
             """
         )
         self.conn.commit()
@@ -120,3 +129,36 @@ class OutreachLedger:
         )
         self.conn.commit()
         return pid, not exists
+
+    def daily_send_count(self, *, day_utc: str = "") -> int:
+        day = day_utc or datetime.now(UTC).strftime("%Y-%m-%d")
+        row = self.conn.execute("SELECT COUNT(*) FROM outreach_send_log WHERE sent_at_utc LIKE ?", (f"{day}%",)).fetchone()
+        return int(row[0] or 0)
+
+    def record_send(self, prospect_id: str, recipient_email: str, *, sent_at_utc: str = "") -> None:
+        ts = sent_at_utc or utc_now_iso()
+        self.conn.execute(
+            "INSERT INTO outreach_send_log (prospect_id, recipient_email, sent_at_utc, status) VALUES (?, ?, ?, 'SENT')",
+            (prospect_id, recipient_email.strip().lower(), ts),
+        )
+        self.conn.execute("UPDATE prospects SET status = 'sent' WHERE prospect_id = ?", (prospect_id,))
+        self.conn.commit()
+
+    def export_approved_queue(self, out_json: Path, *, daily_cap: int = 25, allow_intl_b2b: bool = False) -> list[dict[str, Any]]:
+        remaining = max(0, daily_cap - self.daily_send_count())
+        rows = self.conn.execute("SELECT * FROM prospects WHERE status = 'discovered' ORDER BY discovered_at_utc ASC").fetchall()
+        queue: list[dict[str, Any]] = []
+        for r in rows:
+            if len(queue) >= remaining:
+                break
+            email = str(r["contact_email"] or "")
+            allowed, _ = can_auto_send(r["country_code"], allow_intl_b2b=allow_intl_b2b)
+            if not allowed or not is_corporate_b2b_email(email) or self.is_suppressed(email):
+                continue
+            queue.append(dict(r))
+        out_json = Path(out_json)
+        out_json.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out_json.with_suffix(out_json.suffix + f".tmp.{os.getpid()}")
+        tmp.write_text(json.dumps({"count": len(queue), "remaining_daily_cap": remaining, "items": queue}, indent=2), encoding="utf-8")
+        os.replace(tmp, out_json)
+        return queue
