@@ -1,0 +1,8 @@
+{
+  "sites": [
+    {"id": "site-a", "domain": "app-one.example.com", "db_path": "./data/site_a.sqlite"},
+    {"id": "site-b", "domain": "app-two.example.com", "db_path": "./data/site_b.sqlite"}
+  ],
+  "archive_db": "./data/telemetry_archive.sqlite",
+  "snapshot_json": "./data/telemetry_snapshot.json"
+}

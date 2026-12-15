@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sqlite-ops-kit"
+version = "0.1.0"
+description = "Zero-dependency Python utilities for multi-site WAL SQLite telemetry rollup, opt-in email compliance, flock ETL timeouts, and idle-yielding LLM shift scheduling"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "All Rights Reserved" }
+
+[project.scripts]
+sqlite-ops = "sqlite_ops_kit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
